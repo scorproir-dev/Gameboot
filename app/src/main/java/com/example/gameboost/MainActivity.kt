@@ -10,7 +10,9 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
+import android.net.Uri
 import android.os.BatteryManager
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -24,6 +26,7 @@ import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.content.ContextCompat
 
 class MainActivity : AppCompatActivity() {
 
@@ -136,6 +139,7 @@ class MainActivity : AppCompatActivity() {
 
         addButton(content, "🚀  Boost (آزاد کردن رم)", green) { boostMemory() }
         addButton(content, "🌐  تنظیم DNS", cardColor) { openDns() }
+        addButton(content, "📊  پنل شناور (روشن/خاموش)", cardColor) { toggleOverlay() }
 
         val scroll = ScrollView(this).apply {
             setBackgroundColor(bg)
@@ -211,5 +215,27 @@ class MainActivity : AppCompatActivity() {
         cm.setPrimaryClip(ClipData.newPlainText("dns", "one.one.one.one"))
         Toast.makeText(this, "آدرس DNS کپی شد. Private DNS را روی Hostname بگذارید و paste کنید", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
+    }
+
+    private fun toggleOverlay() {
+        if (!Settings.canDrawOverlays(this)) {
+            Toast.makeText(this, "مجوز «نمایش روی سایر اپ‌ها» را برای GameBoost روشن کنید", Toast.LENGTH_LONG).show()
+            startActivity(
+                Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:$packageName")
+                )
+            )
+            return
+        }
+        if (Build.VERSION.SDK_INT >= 33) {
+            requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+        }
+        val i = Intent(this, OverlayService::class.java)
+        if (OverlayService.running) {
+            stopService(i)
+        } else {
+            ContextCompat.startForegroundService(this, i)
+        }
     }
 }
