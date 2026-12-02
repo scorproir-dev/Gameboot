@@ -1,98 +1,215 @@
 package com.example.gameboost
 
 import android.app.ActivityManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.os.BatteryManager
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.Gravity
+import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
+import android.widget.ProgressBar
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import android.content.ClipData
-import android.content.ClipboardManager
 import androidx.appcompat.app.AppCompatActivity
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var info: TextView
+    private val bg = Color.parseColor("#0F1220")
+    private val cardColor = Color.parseColor("#1A1F36")
+    private val green = Color.parseColor("#00E676")
+    private val blue = Color.parseColor("#40C4FF")
+    private val orange = Color.parseColor("#FFAB40")
+    private val red = Color.parseColor("#FF5252")
+    private val grayText = Color.parseColor("#9EA3B8")
+
+    private val handler = Handler(Looper.getMainLooper())
+    private val ticker = object : Runnable {
+        override fun run() {
+            updateInfo()
+            handler.postDelayed(this, 2000)
+        }
+    }
+
+    private lateinit var ramValue: TextView
+    private lateinit var ramBar: ProgressBar
+    private lateinit var batValue: TextView
+    private lateinit var batBar: ProgressBar
+    private lateinit var tempValue: TextView
+    private lateinit var tempBar: ProgressBar
+
+    private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+
+    private fun rounded(color: Int, radius: Int) = GradientDrawable().apply {
+        setColor(color)
+        cornerRadius = dp(radius).toFloat()
+    }
+
+    private fun addCard(parent: LinearLayout, title: String, accent: Int): Pair<TextView, ProgressBar> {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = rounded(cardColor, 20)
+            setPadding(dp(20), dp(16), dp(20), dp(18))
+        }
+        val titleView = TextView(this).apply {
+            text = title
+            textSize = 14f
+            setTextColor(grayText)
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        }
+        val value = TextView(this).apply {
+            textSize = 24f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(accent)
+            textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+        }
+        val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
+            max = 100
+            progressTintList = ColorStateList.valueOf(accent)
+            progressBackgroundTintList = ColorStateList.valueOf(Color.parseColor("#2C3354"))
+        }
+        card.addView(titleView)
+        card.addView(value)
+        card.addView(bar, LinearLayout.LayoutParams(-1, dp(10)).apply { topMargin = dp(10) })
+        parent.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(14) })
+        return Pair(value, bar)
+    }
+
+    private fun addButton(parent: LinearLayout, label: String, color: Int, onClick: () -> Unit) {
+        val b = Button(this).apply {
+            text = label
+            isAllCaps = false
+            textSize = 16f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(if (color == cardColor) Color.WHITE else Color.parseColor("#0F1220"))
+            background = rounded(color, 16)
+            setOnClickListener { onClick() }
+        }
+        parent.addView(b, LinearLayout.LayoutParams(-1, dp(56)).apply { bottomMargin = dp(12) })
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.statusBarColor = bg
+        window.navigationBarColor = bg
 
-        val layout = LinearLayout(this).apply {
+        val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(40, 80, 40, 40)
+            setPadding(dp(20), dp(40), dp(20), dp(30))
+            layoutDirection = View.LAYOUT_DIRECTION_RTL
         }
 
-        info = TextView(this).apply { textSize = 18f }
-        layout.addView(info)
-
-        val refresh = Button(this).apply {
-            text = "بروزرسانی اطلاعات"
-            setOnClickListener { updateInfo() }
+        val title = TextView(this).apply {
+            text = "⚡ GameBoost"
+            textSize = 30f
+            setTypeface(null, Typeface.BOLD)
+            setTextColor(green)
+            gravity = Gravity.CENTER
         }
-        layout.addView(refresh)
-
-        val boost = Button(this).apply {
-            text = "Boost (آزاد کردن رم)"
-            setOnClickListener { boostMemory() }
+        val sub = TextView(this).apply {
+            text = "بهینه‌ساز بازی"
+            textSize = 14f
+            setTextColor(grayText)
+            gravity = Gravity.CENTER
         }
-        layout.addView(boost)
+        content.addView(title, LinearLayout.LayoutParams(-1, -2))
+        content.addView(sub, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(24) })
 
-        val dns = Button(this).apply {
-            text = "تنظیم DNS"
-            setOnClickListener { openDns() }
+        val ram = addCard(content, "حافظه‌ی رم", blue)
+        ramValue = ram.first; ramBar = ram.second
+        val bat = addCard(content, "باتری", green)
+        batValue = bat.first; batBar = bat.second
+        val temp = addCard(content, "دمای باتری", orange)
+        tempValue = temp.first; tempBar = temp.second
+
+        addButton(content, "🚀  Boost (آزاد کردن رم)", green) { boostMemory() }
+        addButton(content, "🌐  تنظیم DNS", cardColor) { openDns() }
+
+        val scroll = ScrollView(this).apply {
+            setBackgroundColor(bg)
+            addView(content)
         }
-        layout.addView(dns)
-
-        setContentView(layout)
-        updateInfo()
+        setContentView(scroll)
     }
 
-    private fun updateInfo() {
+    override fun onResume() {
+        super.onResume()
+        handler.post(ticker)
+    }
+
+    override fun onPause() {
+        super.onPause()
+        handler.removeCallbacks(ticker)
+    }
+
+    private fun memInfo(): ActivityManager.MemoryInfo {
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
         val mem = ActivityManager.MemoryInfo()
         am.getMemoryInfo(mem)
+        return mem
+    }
+
+    private fun updateInfo() {
+        val mem = memInfo()
         val totalMb = mem.totalMem / 1048576
         val freeMb = mem.availMem / 1048576
+        val usedPct = (((totalMb - freeMb) * 100) / totalMb).toInt()
+        ramValue.text = "آزاد: $freeMb MB از $totalMb MB"
+        ramBar.progress = usedPct
+        ramBar.progressTintList = ColorStateList.valueOf(if (usedPct > 85) red else blue)
 
         val bat = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         val level = bat?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val temp = (bat?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0
 
-        info.text = "رم کل: $totalMb MB\nرم آزاد: $freeMb MB\nباتری: $level%\nدمای باتری: $temp °C"
+        batValue.text = "$level%"
+        batBar.progress = level
+        batBar.progressTintList = ColorStateList.valueOf(if (level <= 20) red else green)
+
+        tempValue.text = "$temp °C"
+        tempBar.progress = ((temp / 60.0) * 100).toInt().coerceIn(0, 100)
+        val tColor = when {
+            temp >= 42 -> red
+            temp >= 38 -> orange
+            else -> green
+        }
+        tempValue.setTextColor(tColor)
+        tempBar.progressTintList = ColorStateList.valueOf(tColor)
     }
 
     private fun boostMemory() {
-        val before = freeMem()
+        val before = memInfo().availMem / 1048576
         val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val pm = packageManager
-        val apps = pm.getInstalledApplications(0)
-        for (app in apps) {
+        for (app in packageManager.getInstalledApplications(0)) {
             if (app.packageName != packageName) {
                 am.killBackgroundProcesses(app.packageName)
             }
         }
-        Thread.sleep(500)
-        val after = freeMem()
-        updateInfo()
-        Toast.makeText(this, "آزاد شد: ${after - before} MB", Toast.LENGTH_LONG).show()
-    }
-
-    private fun freeMem(): Long {
-        val am = getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
-        val mem = ActivityManager.MemoryInfo()
-        am.getMemoryInfo(mem)
-        return mem.availMem / 1048576
+        handler.postDelayed({
+            val after = memInfo().availMem / 1048576
+            updateInfo()
+            val diff = after - before
+            val msg = if (diff > 0) "آزاد شد: $diff MB" else "رم از قبل بهینه بود"
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
+        }, 700)
     }
 
     private fun openDns() {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         cm.setPrimaryClip(ClipData.newPlainText("dns", "one.one.one.one"))
-        Toast.makeText(this, "آدرس DNS کپی شد. در صفحه‌ی بعد Private DNS را روی Hostname بگذارید و paste کنید", Toast.LENGTH_LONG).show()
+        Toast.makeText(this, "آدرس DNS کپی شد. Private DNS را روی Hostname بگذارید و paste کنید", Toast.LENGTH_LONG).show()
         startActivity(Intent(Settings.ACTION_WIRELESS_SETTINGS))
     }
 }
